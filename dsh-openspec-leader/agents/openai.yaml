@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenSpec 阶段化交付 Leader"
+  short_description: "通用 Harness；JSON Verify 预置、严格归档、Propose 回退、单一台账写者、50% 交接"
+  default_prompt: "使用 $dsh-openspec-leader 直接完成这份长任务文档，或按任务文档对照现有代码并迭代到完成。用户要求即授权自动推进：不设确认门、不向用户提问，文档缺口由 Leader 统一裁决并记录。先让 Planner 产出阶段/轮次计划和 JSON Verify 预置，再每轮新开 Propose 写 change；按宿主能力选择 Leader 或 Propose 调度，Propose 不能调度、启动失败或上下文不足时由 Leader 接管，写完前失败则开 continuation Propose 只写缺失 change。每个 change 严格验收归档，最后做 task Verify；Leader 上下文达到 50% 时写 handoff 交给新 Leader。"
