@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1 - 2026-12-26
+
+### Fixes
+- Fix Leader polling: after dispatching a subagent, end the current turn and wait for the automatic completion notification; `list_agents` is not a completion check, and `wait_agent` is only a single bounded fallback.
+- Clarify that a `wait_agent` timeout or completion-notification wait is not a worker timeout.
+- Add behavioral eval scenario S15 for silent waiting.
+
 ## 1.0.0 - 2026-12-25
 
 ### Features

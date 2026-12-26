@@ -44,7 +44,7 @@
 node --test .\dsh-openspec-leader\tests\verify-preset.test.mjs
 ```
 
-`v1.0.0` 中 19 个校验器测试全部通过。`evals.md` 另列 14 个行为评估场景（尚未在 CI 中自动运行真实多代理轨迹）。
+`v1.0.1` 中 19 个校验器测试全部通过。`evals.md` 另列 15 个行为评估场景（尚未在 CI 中自动运行真实多代理轨迹）。
 
 ## 版本
 
