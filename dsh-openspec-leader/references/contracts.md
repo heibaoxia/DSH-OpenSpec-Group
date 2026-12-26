@@ -115,7 +115,7 @@
 - `累计 3 次 Apply` 含首次；因启动被拒未进入的不算；Planner 修订/新轮是否重置同一 change 的累计：不重置，除非 change 被重新定义并记录。
 - 入口 B 起始 task Verify 计入 task Verify 连续失败计数。
 - 无进展/超时/成本上限/权限缺失/歧义冲突：停并升级到 Leader/Planner；不无限循环。
-- worker 超时/心跳/取消：按宿主能力设置。Leader 调度时超时记录、取消/重派一次，仍失败记阻塞；Propose 调度时超时/失联/空报告立即停止派新棒，把游标和错误交回 Leader，不自行重派。
+- worker 超时/取消：按宿主能力设置。超时必须有独立判据；`wait_agent` 的一次超时或完成通知等待时长不是 worker 超时（等待协议见 host-adapters §3）。Leader 调度时确认超时后记录、取消/重派一次，仍失败记阻塞；Propose 调度时超时/失联/空报告立即停止派新棒，把游标和错误交回 Leader，不自行重派。
 
 ## 6. 台账与 handoff
 

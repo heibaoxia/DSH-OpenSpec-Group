@@ -27,6 +27,8 @@
 ## 3. DSH 适配（已验证：DSH 0.3.0-rc.5）
 
 - **独立子代理**：用内置 `subagent`，不要用 `subagent_fork`。`subagent` 立即返回 `started subagent <name>`，完成通知在子代理结束时送到父代理；不要等工具返回值。
+- **等待子代理（DSH）**：`subagent` 只启动后台工作。子代理结束时完成通知会自动送到仍在线的父级；空闲父级会被唤醒并开启新 turn。派单后如果只剩等待，**结束当前 turn 等通知**，这是默认做法；结束 turn 不是结束任务。不要用 `wait_agent` 轮询，也不要用 `list_agents`、反复读文件或 pwsh 查进度 / 探完成。`list_agents` 只在派单前查容量 / 找名字，或收到完成通知后需要核对树时调用一次；`running` / `inactive` 不代表完成。
+- **`wait_agent` 只作兜底**：确需留在当前 turn 阻塞时，同一等待阶段只允许发**一次**有界 `wait_agent`（`timeout_ms` 最大 `3600000`）；`timedOut:true` 只表示这段时间没有新输入，不是 worker 失败；超时后结束 turn 或回报，不得连续重试。不要按 60–300 秒切片反复 wait，也不要用 `wait_agent` 的超时当心跳或进度节拍。
 - **嵌套深度**：内置 `subagent.maxDepth` 默认 1；depth 0=顶层，子=父+1；Leader→Propose→Apply/Verify 需要 maxDepth ≥2。本机 profile 的 `subagent-director.maxDepth: 2` 是第三方 `subagent_role` 的配置，不是内置 `subagent` 的；不要看错。当前 profile 没有覆盖内置 `subagent`，所以默认只能 Leader 调度。要启用 Propose 调度，让用户在 Host 的 `subagent` 设置/条目把 maxDepth 调到 ≥2；不要擅自改用户 profile。
 - **消息**：`send_message({agent:"lead", ...})` 合法；`lead` 是树根；工作中的目标下一步收到 Steer，空闲目标会启动/恢复一轮；成功只表示 inbox 接收，不是回复。`send_message` 只在同一 subagent tree 内有效；新顶层 Leader 不能直接唤醒旧 Propose。
 - **新顶层会话**：`schedule_create` 的 `target: "new_once"` 存在；首次投递用调用会话的 cwd 和 composed preset 创建并复用。模型工具没有 cwd/preset 参数。被委派子代理调用会被拒（`subagent_session`）。只有挂载 `tool-schedule` 的预设可见；`master-control` 没有该工具。首次 occurrence 只要求严格晚于创建时刻；建议留 ≥60 秒余量，避免与旧 Leader 收尾竞争；60 秒是 occurrence 间隔/`new` 目标投递间隔，不是首次投递硬限制。投递是 at-least-once，崩溃后可能重复；旧 Leader 停是行为规则，平台不强制。
@@ -53,7 +55,7 @@ Leader 把计划头改为 `Leader（接管自 Propose；原因；游标）`，�
 
 - Propose 遇到 `verify_required: false`：不等待回传；返回 Leader `pending_leader_archive: <change>` 和游标，结束当前回合。Leader 归档后，若宿主能恢复同一 Propose 则让它继续；否则 Leader 接管剩余队列。
 - Leader 需要唤醒 Propose：如果宿主不能发消息，就新开一个 continuation Propose（只做指定修复/续写），或 Leader 接管调度。
-- 任何“等回传”都必须有超时/回退；不能永久等待。
+- 任何“等回传”都必须有明确等待方式 / 超时回退；不能永久盲等，也不能靠轮询。DSH 有完成通知，按 §3 等通知；没有完成通知才用超时 / 回退。
 
 ### 4.3 没有新顶层会话
 
@@ -73,7 +75,7 @@ Leader 写最终 handoff 和可粘贴接手提示词，报告后停；不要声�
 - 派单自含事实：仓库根/worktree、分支/HEAD、OpenSpec 根/store/版本、要读的文件/change、范围/不做、写入边界、输出格式、完成标准、预置 JSON。
 - 长日志留文件，回传路径/摘要；不把父对话全文塞给子代理。
 - 每次 Apply / Verify 新开独立子代理；不复用旧实例；不用继承上下文的 fork。
-- 调度者派单后记录 `in_flight`；收到报告后更新台账；再派下一棒。同一工作树/分支一次只有一个写者。
+- 调度者派单后记录 `in_flight`；收到报告后更新台账；再派下一棒。等待期间不轮询；DSH 按 §3 的等待协议。同一工作树/分支一次只有一个写者。
 
 ## 6. 并发锁、超时与取消
 
@@ -82,5 +84,5 @@ Leader 写最终 handoff 和可粘贴接手提示词，报告后停；不要声�
 - **正常交接要转交锁**：旧 Leader 停派、等当前写者结束、更新台账，写最终 handoff（`交接状态: ready`）并在 handoff / 锁里写 `lock_transfer: {from: 旧 session, to: "next-Leader", next_epoch: epoch+1}`；之后不再写。拉起新 Leader（或给用户接手提示词）是最后一步。新 Leader 到达后核对 ready handoff + `lock_transfer`，用独占更新把锁改为 `holder=新 session, writer=新 session, epoch=next_epoch`；旧 epoch 失效，旧 Leader 不再写。
 - 锁过期 / 心跳丢失时，**不要求无法验证的“旧 Leader 已停”证明**：有 ready handoff + `lock_transfer` 指向的 `next_epoch` 就按上一款原子接管；没有 transfer 时先核对 handoff、台账、git 状态和最后心跳，确认无活跃 writer 且租约过期才尝试接管；无法判断就记阻塞，不双写。
 - `schedule_create` 等新顶层会话投递是 at-least-once；新 Leader 到达先读 handoff / 锁 / 台账，按上一款防重复接管。旧 Leader 停止后不再写。
-- 给 worker 设超时/心跳/取消策略（按宿主能力）。**Leader 调度时**超时记录、取消 / 重派一次，仍失败记阻塞；**Propose 调度时** worker 超时 / 失联 / 空报告按 §4 与 `dsh-openspec-propose` 立即停止派新棒、把游标交回 Leader，不自行重派。不要无限等待。
+- 给 worker 设超时 / 取消策略（按宿主能力）。超时必须有独立判据；`wait_agent` 的一次超时或完成通知等待时长不是 worker 超时（见 §3）。**Leader 调度时**确认 worker 超时后记录、取消 / 重派一次，仍失败记阻塞；**Propose 调度时** worker 超时 / 失联 / 空报告按 §4 与 `dsh-openspec-propose` 立即停止派新棒、把游标交回 Leader，不自行重派。不要无限等待。
 - 同一时刻只有一个调度者写计划/台账/handoff；Verify 不写台账；Apply 不写台账/验收/归档。

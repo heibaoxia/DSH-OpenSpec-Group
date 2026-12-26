@@ -176,11 +176,12 @@ Verify 通过后由 Verify 严格归档，并把归档路径 / 证据回传调�
 
 ## 失败、返工与停止
 
+- **等待 worker（DSH）**：派单后只剩等待时，结束当前 turn，等子代理结算的完成通知自动开启新 turn；结束 turn 不是结束任务。不要用 `wait_agent` 轮询，也不要用 `list_agents`、反复读文件或 pwsh 查进度 / 探完成；`list_agents` 只在派单前查容量 / 找名字，或收到完成通知后需要核对树时调用一次。确需留在当前 turn 时，同一等待阶段只发一次有界 `wait_agent`（上限 `3600000`ms）；超时只表示没有新输入，不是 worker 失败，超时后结束 turn 或回报，不得连续重试。不要按 60–300 秒切片反复 wait。详见 [host-adapters.md](references/host-adapters.md) §3。
 - 同一 change 的普通 Verify 不通过，继续“新开 Apply 修同一 change → 新开 Verify”，不设 Leader 审批门。重复失败但无代码或证据变化时不算进展：同一 `failure_signature` 连续 2 次且无新代码 / 新证据，或该 change 累计 3 次 Apply 后，Leader 暂停派工，交 Planner 重查目标 / 验收标准，或记阻塞并报告；不得无限循环。
 - task Verify 连续 3 次不通过，或同一 `failure_signature` 且无新证据连续出现 2 次（收到第 2 次报告即停），Leader 停止返工，汇总缺口、证据和所需决定，报告后停；不把循环当进展。入口 B 起始的 task Verify 计入 task Verify 连续失败计数。
 - 计数从台账读，不从上下文猜。每次尝试一行：`attempt_no`、`code_rev`、`evidence_digest`、`failure_signature`、`verdict`、`report_path`。`累计 3 次 Apply` 含首次；因启动被拒未进入的不算；Planner 修订 / 新轮是否重置同一 change 的累计：不重置，除非 change 被重新定义并记录。
 - 子代理报告空、截断或格式不对：Leader 调度时带明确结构要求最多重派一次（仍是新实例、仍只一个写者），仍失败就换一个代理做这一步，或记阻塞交 Leader；Propose 调度时立即停止派新棒，把游标和错误交回 Leader，不自行重派。不要自由发挥，不要让两个写者同时改同一树。
-- worker 超时 / 心跳 / 取消：按宿主能力设置。Leader 调度时超时记录、取消 / 重派一次，仍失败记阻塞；Propose 调度时超时 / 失联 / 空报告停止派新棒，把游标和错误交回 Leader，不自行重派。
+- worker 超时 / 取消：按宿主能力设置；`wait_agent` 的一次超时或完成通知等待时长不是 worker 超时。Leader 调度时确认 worker 超时后记录、取消 / 重派一次，仍失败记阻塞；Propose 调度时 worker 超时 / 失联 / 空报告停止派新棒，把游标和错误交回 Leader，不自行重派。
 - 只把实际运行、能定位当前代码的检查当证据。区分“实际验证”“只有作者记录”和“无法验证”；测试全绿不等于任务级通过。
 - 源文档、代码基线或新发现改变范围：Leader 更新计划 / brief / Verify 预置（让 Planner 修订），不偷改标准。前一个已归档 change 后来发现错了：新建修复 change 或回炉，不掩盖、不改旧归档。
 - 无进展 / 超时 / 成本上限 / 权限缺失 / 歧义冲突：停并升级到 Leader / Planner；不无限循环。
